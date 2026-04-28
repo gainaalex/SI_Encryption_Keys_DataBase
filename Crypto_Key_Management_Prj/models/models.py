@@ -13,7 +13,6 @@ class Algoritm(Base):
     type = Column('Type', CHAR(1), nullable=False)  # 'S' - Simetric, 'A' - Asimetric
     mode = Column('Mode', String(10))
 
-    # Relații
     keys = relationship("EncryptionKey", back_populates="algoritm")
 
 
