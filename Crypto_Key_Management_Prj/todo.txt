@@ -1,0 +1,3 @@
+-algoritm asimetric RSI
+-procesare (timp criptare per byte, timp mediu de cripttare per octet, grafice per framework/algoritm)
+

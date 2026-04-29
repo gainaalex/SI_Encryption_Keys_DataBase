@@ -1,7 +1,7 @@
 services:
-  db:
+  si_db:
     image: mysql:8.0
-    container_name: si_mysql_db
+    container_name: si_db_mysql
     restart: always
     environment:
       MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD}
@@ -17,9 +17,10 @@ services:
     build: .
     container_name: si_python_app
     depends_on:
-      - db
+      - si_db
+
     environment:
-      DB_HOST: db
+      DB_HOST: si_db
       DB_PORT: 3306
       DB_NAME: si_crypto_keys_db
       DB_USER: key_admin
