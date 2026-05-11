@@ -53,6 +53,9 @@ def encrypt_my_framework(input_path, output_path, alg_name, key_text, n_modulus=
             rezultat = apply_base64_cipher(plain_text, B64CipherType.ENCRYPT)
             with open(output_path, "w", encoding="utf-8") as f_out:
                 f_out.write(rezultat)
+        elif alg_name == "AES-256-CBC":
+            print("Nu am bo$$ din astea")
+            return False
         print("[*I]SUCESS")
         return True
     except Exception as e:
