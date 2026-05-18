@@ -54,9 +54,8 @@ class File(Base):
     id = Column('ID', Integer, primary_key=True, autoincrement=True)
     name = Column('Name', String(100), nullable=False)
     path = Column('Path', String(255), unique=True, nullable=False)
-    #encrypted_file_path = Column('Encrypted_File_Path', String(255))
     size_bytes = Column('Size_Bytes', BigInteger, nullable=False)
-    hash_original = Column('Hash_Original', String(88), nullable=False) # vom cripta base64 rezultatul hash ului, care si daca va fi folosim sha512, tot putem sa l scrim in maxim 88 caractere
+    hash_original = Column('Hash_Original', String(88), nullable=False) # vom cripta base64 rezultatul hash ului, care si daca va fi folosit sha512, tot putem sa l scrim in maxim 88 caractere
 
     performances = relationship("Performance", back_populates="file")
 
