@@ -31,12 +31,16 @@ def calculate_file_hash(file_path):
     return hasher.hexdigest()
 
 
-def genereaza_pem_rsa(key_text, n_modulus, este_privata=False):
+def genereaza_pem_rsa(key_text, n_modulus, e_public, este_privata=False):
+    if not e_public or not n_modulus:
+        raise ValueError("Lipsesc parametrii e_public sau n_modulus pentru generare PEM RSA.")
+
     n_int = int(decodif_base64(n_modulus))
     val_int = int(decodif_base64(key_text))
+    e_int = int(decodif_base64(e_public))
 
     if este_privata:
-        e_int = 65537
+        # Reconstruim factorii primi folosind e-ul real din DB
         p, q = rsa.rsa_recover_prime_factors(n_int, e_int, val_int)
         dmp1 = val_int % (p - 1)
         dmq1 = val_int % (q - 1)
@@ -52,7 +56,7 @@ def genereaza_pem_rsa(key_text, n_modulus, este_privata=False):
             encryption_algorithm=serialization.NoEncryption()
         )
     else:
-        pub_nums = rsa.RSAPublicNumbers(val_int, n_int)
+        pub_nums = rsa.RSAPublicNumbers(e_int, n_int)
         cheie_obj = pub_nums.public_key(default_backend())
         from cryptography.hazmat.primitives import serialization
         return cheie_obj.public_bytes(
@@ -126,17 +130,16 @@ def decrypt_my_framework(input_path, output_path, alg_name, key_text, n_modulus=
         return False
 
 
-def encrypt_ssl(input_file_path, output_file_path, key_text, alg_name_openssl, n_modulus=None):
+def encrypt_ssl(input_file_path, output_file_path, key_text, alg_name_openssl, n_modulus=None, e_public=None):
     print(f"Se apeleaza OpenSSL pentru criptare ({alg_name_openssl})...")
 
     if "rsa" in alg_name_openssl:
-        if not n_modulus:
-            print("Eroare: OpenSSL RSA are nevoie de n_modulus.")
+        if not n_modulus or not e_public:
+            print("Eroare: OpenSSL RSA are nevoie de n_modulus si e_public.")
             return False
         try:
-            pem_bytes = genereaza_pem_rsa(key_text, n_modulus, este_privata=False)
+            pem_bytes = genereaza_pem_rsa(key_text, n_modulus, e_public, este_privata=False)
 
-            # Folosim un fisier temporar securizat pentru cheia PEM ca sa evitam bug-ul de stdin "-" din OpenSSL
             with tempfile.NamedTemporaryFile(delete=False) as temp_key_file:
                 temp_key_file.write(pem_bytes)
                 temp_key_path = temp_key_file.name
@@ -154,7 +157,6 @@ def encrypt_ssl(input_file_path, output_file_path, key_text, alg_name_openssl, n
                 subprocess.run(comanda, capture_output=True, check=True)
                 succes = True
             finally:
-                # Ne asiguram ca stergem cheia de pe disc dupa utilizare
                 if os.path.exists(temp_key_path):
                     os.remove(temp_key_path)
 
@@ -167,11 +169,8 @@ def encrypt_ssl(input_file_path, output_file_path, key_text, alg_name_openssl, n
             return False
     else:
         comanda = ["openssl", "enc", f"-{alg_name_openssl}", "-in", input_file_path, "-out", output_file_path]
-
-        # Daca algoritmul este DES, activam manual providerul legacy din OpenSSL 3
         if "des" in alg_name_openssl:
             comanda.extend(["-provider", "legacy", "-provider", "default"])
-
         if alg_name_openssl != "base64":
             comanda.extend(["-pass", f"pass:{key_text}", "-pbkdf2"])
         try:
@@ -182,15 +181,15 @@ def encrypt_ssl(input_file_path, output_file_path, key_text, alg_name_openssl, n
             return False
 
 
-def decrypt_ssl(input_file_path, output_file_path, key_text, alg_name_openssl, n_modulus=None):
+def decrypt_ssl(input_file_path, output_file_path, key_text, alg_name_openssl, n_modulus=None, e_public=None):
     print(f"Se apeleaza OpenSSL pt decriptare ({alg_name_openssl})...")
 
     if "rsa" in alg_name_openssl:
-        if not n_modulus:
-            print("Eroare: OpenSSL RSA are nevoie de n_modulus.")
+        if not n_modulus or not e_public:
+            print("Eroare: OpenSSL RSA are nevoie de n_modulus si e_public.")
             return False
         try:
-            pem_bytes = genereaza_pem_rsa(key_text, n_modulus, este_privata=True)
+            pem_bytes = genereaza_pem_rsa(key_text, n_modulus, e_public, este_privata=True)
 
             with tempfile.NamedTemporaryFile(delete=False) as temp_key_file:
                 temp_key_file.write(pem_bytes)
@@ -221,6 +220,10 @@ def decrypt_ssl(input_file_path, output_file_path, key_text, alg_name_openssl, n
             return False
     else:
         comanda = ["openssl", "enc", "-d", f"-{alg_name_openssl}", "-in", input_file_path, "-out", output_file_path]
+
+        if "des" in alg_name_openssl:
+            comanda.extend(["-provider", "legacy", "-provider", "default"])
+
         if alg_name_openssl != "base64":
             comanda.extend(["-pass", f"pass:{key_text}", "-pbkdf2"])
         try:
@@ -229,7 +232,6 @@ def decrypt_ssl(input_file_path, output_file_path, key_text, alg_name_openssl, n
         except subprocess.CalledProcessError as e:
             print(f"Eroare OpenSSL enc decriptare: {e.stderr}")
             return False
-
 
 def encrypt_python_crypto(input_path, output_path, alg_name, key_text, n_modulus=None):
     try:
@@ -293,7 +295,7 @@ def encrypt_python_crypto(input_path, output_path, alg_name, key_text, n_modulus
         return False
 
 
-def decrypt_python_crypto(input_path, output_path, alg_name, key_text, n_modulus=None):
+def decrypt_python_crypto(input_path, output_path, alg_name, key_text, n_modulus=None, e_public=None):
     try:
         with open(input_path, "rb") as f:
             if alg_name == "AES-256-CBC":
@@ -307,15 +309,16 @@ def decrypt_python_crypto(input_path, output_path, alg_name, key_text, n_modulus
         if alg_name == "AES-256-CBC":
             key_bytes = key_text.encode('utf-8').ljust(32, b'\0')[:32]
             cipher = Cipher(algorithms.AES(key_bytes), modes.CBC(iv), backend=default_backend())
+            decryptor = cipher.encryptor() if hasattr(Cipher, 'decryptor') else cipher.decryptor() # fallback de siguranta
             decryptor = cipher.decryptor()
             padded_data = decryptor.update(cipher_data) + decryptor.finalize()
             unpadder = crypto_padding.PKCS7(128).unpadder()
             result = unpadder.update(padded_data) + unpadder.finalize()
 
-
         elif alg_name == "DES":
             key_bytes = key_text.encode('utf-8').ljust(24, b'\0')[:24]
-            cipher = Cipher(algorithms.TripleDES(key_bytes), modes.ECB(), backend=default_backend())
+            from cryptography.hazmat.decrepit.ciphers.algorithms import TripleDES
+            cipher = Cipher(TripleDES(key_bytes), modes.ECB(), backend=default_backend())
             decryptor = cipher.decryptor()
             padded_data = decryptor.update(cipher_data) + decryptor.finalize()
             unpadder = crypto_padding.PKCS7(64).unpadder()
@@ -325,15 +328,15 @@ def decrypt_python_crypto(input_path, output_path, alg_name, key_text, n_modulus
             result = base64.b64decode(cipher_data)
 
         elif alg_name == "RSA":
-            if not n_modulus:
-                print("Eroare: Lipseste n_modulus pentru decriptare RSA.")
+            if not n_modulus or not e_public:
+                print("Eroare: Lipsesc n_modulus sau e_public pentru decriptare RSA.")
                 return False
 
             n_int = int(decodif_base64(n_modulus))
             d_int = int(decodif_base64(key_text))  # In key_text primim cheia privata (d)
-            e_int = 65537  # Exponentul public implicit generat de get_rsa_params()
+            e_int = int(decodif_base64(e_public))  # Extragem valoarea reala a exponentului public (e)
 
-            # Reconstruim factorii primi p si q direct din e, d si n
+            # Reconstruim factorii primi p si q direct din e, d si n reali
             p, q = rsa.rsa_recover_prime_factors(n_int, e_int, d_int)
 
             # Calculam parametrii necesari pentru structura RSAPrivateNumbers
@@ -347,7 +350,7 @@ def decrypt_python_crypto(input_path, output_path, alg_name, key_text, n_modulus
             )
             private_key = private_numbers.private_key(default_backend())
 
-            # Decriptare cu acelasi padding OAEP ca la criptare
+            # Decriptare cu padding standard OAEP
             result = private_key.decrypt(
                 cipher_data,
                 asym_padding.OAEP(
@@ -364,10 +367,6 @@ def decrypt_python_crypto(input_path, output_path, alg_name, key_text, n_modulus
     except Exception as e:
         print(f"Eroare Python Cryptography la decriptare: {e}")
         return False
-
-
-
-
 
 
 
@@ -548,10 +547,8 @@ def interface():
                 )
             elif fw_ales.name == "OpenSSL":
                 alg_name_openssl = alg_name.lower()
-                mod_lower = alg_key.mode.lower() if alg_key.mode else ""
-
-                if mod_lower and mod_lower != "none" and mod_lower not in alg_name_openssl:
-                    alg_name_openssl += f"-{mod_lower}"
+                if alg_key.mode and alg_key.mode.lower() != "none":
+                    alg_name_openssl += f"-{alg_key.mode.lower()}"
 
                 cheie_txt = key_aleasa.public_key if alg_name == "RSA" else key_aleasa.private_key
                 succes = encrypt_ssl(
@@ -559,7 +556,8 @@ def interface():
                     output_file_path=cale_output,
                     key_text=cheie_txt,
                     alg_name_openssl=alg_name_openssl,
-                    n_modulus=key_aleasa.n_modulus
+                    n_modulus=key_aleasa.n_modulus,
+                    e_public=key_aleasa.public_key
                 )
             elif fw_ales.name == "Python_Cryptography":
                 cheie_txt = key_aleasa.public_key if alg_name == "RSA" else key_aleasa.private_key
@@ -643,15 +641,18 @@ def interface():
                     output_file_path=cale_output,
                     key_text=perf_aleasa.encryption_key.private_key,
                     alg_name_openssl=alg_name_openssl,
-                    n_modulus=perf_aleasa.encryption_key.n_modulus
+                    n_modulus=perf_aleasa.encryption_key.n_modulus,
+                    e_public=perf_aleasa.encryption_key.public_key
                 )
+
             elif fw_name == "Python_Cryptography":
                 succes = decrypt_python_crypto(
                     input_path=perf_aleasa.result_path,
                     output_path=cale_output,
                     alg_name=alg_name,
                     key_text=perf_aleasa.encryption_key.private_key,
-                    n_modulus=perf_aleasa.encryption_key.n_modulus
+                    n_modulus=perf_aleasa.encryption_key.n_modulus,
+                    e_public=perf_aleasa.encryption_key.public_key
                 )
 
             end_time = time.perf_counter()
